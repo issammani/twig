@@ -77,6 +77,29 @@ impl Node {
         let children = left + right;
         self.log_weight = log_add(local, children) - LN_2;
     }
+
+    /// Calculates the local log-evidence after a hypothetical observation.
+    ///
+    /// The probability of an extended sequence is the probability of
+    /// the existing sequence multiplied by the probability of the next bit.
+    /// In logarithmic space this becomes an addition:
+    ///
+    /// ```text
+    /// log P(sequence + bit) = log P(sequence) + log P(bit | sequence)
+    /// ```
+    pub(crate) fn projected_local_evidence(&self, bit: bool) -> f64 {
+        self.local_evidence() + self.probability(bit).ln()
+    }
+
+    /// Calculates hypothetical weighted evidence for an internal node.
+    ///
+    /// The caller supplies the hypothetical evidence of the child on
+    /// the observation path and the unchanged evidence of its sibling.
+    pub(crate) fn projected_weight(&self, bit: bool, left: f64, right: f64) -> f64 {
+        let local = self.projected_local_evidence(bit);
+        log_add(local, left + right) - LN_2
+    }
+
 }
 
 #[cfg(test)]
@@ -206,4 +229,31 @@ mod tests {
         assert_eq!(node.local_evidence(), local_before);
         assert_eq!(node.probability(true), probability_before);
     }
+
+    #[test]
+    fn test_projected_local_evidence_matches_observation() {
+        let mut node = Node::default();
+        node.observe(true);
+        let before = node.local_evidence();
+        let projected = node.projected_local_evidence(false);
+        assert_eq!(node.local_evidence(), before);
+        node.observe(false);
+        assert!((projected - node.local_evidence()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_projected_weight_matches_updated_weight() {
+        let mut node = Node::default();
+        node.observe(true);
+        node.update_weight(0.5_f64.ln(), 0.0);
+        let before = node.weighted_evidence();
+        let left = 0.5_f64.ln();
+        let right = 0.5_f64.ln();
+        let projected = node.projected_weight(false, left, right);
+        assert_eq!(node.weighted_evidence(), before);
+        node.observe(false);
+        node.update_weight(left, right);
+        assert!((projected - node.weighted_evidence()).abs() < 1e-10);
+    }
+
 }

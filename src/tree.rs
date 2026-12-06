@@ -194,7 +194,14 @@ impl Tree {
     /// Observation path: 0 -> 2 -> 5
     /// Weight update:    5 -> 2 -> 0
     /// ```
+    ///
+    /// The implicit tree layout lets us calculate parent indices
+    /// directly, without recursion, parent pointers, or a stack.
+    /// Time complexity: O(D + 1). Auxiliary space: O(1).
     fn update_weights(&mut self, mut index: usize) {
+        // The initial index is a leaf, so there is no more
+        // historical context to consider. Its weighted evidence
+        // is simply the evidence of its local KT estimator.
         self.nodes[index].update_leaf_weight();
 
         // Walk upward until parent() returns None at the root.
@@ -219,6 +226,69 @@ impl Tree {
             index = parent;
         }
     }
+
+    /// Calculates the root's weighted log-evidence if the target bit
+    /// were observed with the supplied historical context.
+    ///
+    /// Unlike observe(), this method never changes the tree. We first
+    /// locate the selected leaf, then propagate a hypothetical evidence
+    /// value toward the root using the existing parent index formula.
+    pub(crate) fn projected(&self, context: &[bool], bit: bool) -> f64 {
+        assert_eq!(
+            context.len(),
+            self.depth,
+            "Context length must match tree depth"
+        );
+
+        // Locate the leaf associated with the complete context.
+        // Unlike observe(), we do not update any estimators on the way down.
+        let mut index = 0;
+        for &context_bit in context {
+            index = Self::child(index, context_bit);
+        }
+
+        // A leaf's weighted evidence equals its local KT evidence.
+        // Start with the hypothetical evidence after observing the bit.
+        let mut projected = self.nodes[index].projected_local_evidence(bit);
+
+        // Carry the hypothetical evidence upward without writing it
+        // into the nodes. This is the read-only counterpart of update_weights().
+        while let Some(parent) = Self::parent(index) {
+            let left = Self::child(parent, false);
+            let right = Self::child(parent, true);
+
+            // Determine which child is outside the observation path.
+            // Its evidence would not change if we observed the target bit.
+            let sibling = if index == left { right } else { left };
+            let sibling_evidence = self.nodes[sibling].weighted_evidence();
+
+            // Replace the selected child's stored evidence with the
+            // hypothetical value and project the parent's local evidence.
+            projected = self.nodes[parent].projected_weight(
+                bit,
+                projected,
+                sibling_evidence,
+            );
+            index = parent;
+        }
+
+        // Once we reach the root, this value represents the evidence
+        // of the entire tree after the hypothetical observation.
+        projected
+    }
+
+    /// Predicts the probability of a target bit given its context.
+    ///
+    /// Conditional probability is the ratio of the extended sequence's
+    /// evidence to the current sequence's evidence:
+    ///
+    /// ```text
+    /// P(bit | sequence, context) = Pw(sequence + bit) / Pw(sequence)
+    /// ```
+    pub(crate) fn predict(&self, context: &[bool], bit: bool) -> f64 {
+        (self.projected(context, bit) - self.evidence()).exp()
+    }
+
 }
 
 #[cfg(test)]
@@ -612,4 +682,91 @@ mod tests {
         // should explain the sequence better than the root alone.
         assert!(tree.evidence() > tree.nodes[0].local_evidence());
     }
+
+    #[test]
+    fn test_initial_prediction() {
+        for depth in 0..=4 {
+            let tree = Tree::new(depth);
+            let context = vec![false; depth];
+            for bit in [false, true] {
+                assert!((tree.predict(&context, bit) - 0.5).abs() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn test_prediction_at_zero_depth() {
+        let mut tree = Tree::new(0);
+        tree.observe(&[], true);
+        assert!((tree.predict(&[], true) - 0.75).abs() < 1e-10);
+        assert!((tree.predict(&[], false) - 0.25).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_projection_matches_actual_observation() {
+        let mut tree = Tree::new(3);
+        tree.observe(&[true, false, true], false);
+        tree.observe(&[false, true, false], true);
+        // Check every possible context, including previously unseen ones.
+        for i in 0..8 {
+            let context = [i & 4 != 0, i & 2 != 0, i & 1 != 0];
+            for bit in [false, true] {
+                let expected = tree.projected(&context, bit);
+                let mut observed = tree.clone();
+                observed.observe(&context, bit);
+                assert!((expected - observed.evidence()).abs() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn test_predictions_sum_to_one() {
+        let mut tree = Tree::new(2);
+        let contexts = [[false, false], [false, true], [true, false], [true, true]];
+        for i in 0..100 {
+            let context = &contexts[i % contexts.len()];
+            let p0 = tree.predict(context, false);
+            let p1 = tree.predict(context, true);
+            assert!(p0 > 0.0 && p0 <= 1.0);
+            assert!(p1 > 0.0 && p1 <= 1.0);
+            assert!((p0 + p1 - 1.0).abs() < 1e-10);
+            tree.observe(context, i % 3 == 0);
+        }
+    }
+
+    #[test]
+    fn test_prediction_preserves_all_nodes() {
+        let mut tree = Tree::new(2);
+        tree.observe(&[true, false], true);
+        let before = tree.clone();
+        for bit in [false, true] {
+            tree.predict(&[true, false], bit);
+            tree.predict(&[false, true], bit);
+        }
+        for (actual, expected) in tree.nodes.iter().zip(before.nodes.iter()) {
+            assert_eq!(actual.local_evidence(), expected.local_evidence());
+            assert_eq!(actual.weighted_evidence(), expected.weighted_evidence());
+            assert_eq!(actual.probability(true), expected.probability(true));
+            assert_eq!(actual.probability(false), expected.probability(false));
+        }
+    }
+
+    #[test]
+    fn test_prediction_learns_alternating_pattern() {
+        let mut tree = Tree::new(1);
+        for _ in 0..100 {
+            tree.observe(&[false], true);
+            tree.observe(&[true], false);
+        }
+        assert!(tree.predict(&[false], true) > 0.99);
+        assert!(tree.predict(&[true], false) > 0.99);
+    }
+
+    #[test]
+    #[should_panic(expected = "Context length must match tree depth")]
+    fn test_predict_invalid_context() {
+        let tree = Tree::new(2);
+        tree.predict(&[true], false);
+    }
+
 }
