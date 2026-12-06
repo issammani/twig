@@ -177,6 +177,47 @@ impl Tree {
             // Update the estimator associated with this context.
             self.nodes[index].observe(bit);
         }
+
+        // All local estimators along the context path have now
+        // been updated. The index points to the selected leaf.
+        // Propagate the new weighted evidence back to the root.
+        self.update_weights(index);
+    }
+
+    /// Recalculates weighted evidence along a leaf-to-root path.
+    ///
+    /// A parent's weighted evidence depends on its children's
+    /// weighted evidence. We must therefore update the deepest
+    /// node first and work our way back toward the root.
+    ///
+    /// ```text
+    /// Observation path: 0 -> 2 -> 5
+    /// Weight update:    5 -> 2 -> 0
+    /// ```
+    fn update_weights(&mut self, mut index: usize) {
+        self.nodes[index].update_leaf_weight();
+
+        // Walk upward until parent() returns None at the root.
+        // For a depth-zero tree, the loop never runs because
+        // the root is itself the leaf.
+        while let Some(parent) = Self::parent(index) {
+            let left = Self::child(parent, false);
+            let right = Self::child(parent, true);
+
+            // One child has just been updated along the selected
+            // path. The sibling retains its previous evidence,
+            // since it did not receive the current observation.
+            let left_evidence = self.nodes[left].weighted_evidence();
+            let right_evidence = self.nodes[right].weighted_evidence();
+
+            // Combine the local KT evidence with the weighted
+            // evidence of both children using the CTW formula.
+            self.nodes[parent].update_weight(left_evidence, right_evidence);
+
+            // The parent's evidence is now current and can be
+            // used to update the next ancestor.
+            index = parent;
+        }
     }
 }
 
@@ -450,16 +491,23 @@ mod tests {
     }
 
     #[test]
-    fn test_observe_does_not_update_weighted_evidence() {
+    fn test_observe_updates_weighted_evidence() {
         let mut tree = Tree::new(2);
 
         tree.observe(&[true, false], true);
 
-        // Observation currently updates only the local
-        // KT estimators. Subtree weighting will be
-        // implemented separately.
-        for node in tree.nodes.iter() {
-            assert_eq!(node.weighted_evidence(), 0.0);
+        // Every visited estimator assigns probability 0.5 to
+        // its first observation. Both competing models agree.
+        let expected = 0.5_f64.ln();
+        let visited = [0, 2, 5];
+
+        for (index, node) in tree.nodes.iter().enumerate() {
+            if visited.contains(&index) {
+                assert!((node.weighted_evidence() - expected).abs() < 1e-10);
+            } else {
+                // Unvisited subtrees retain evidence of 1 (ln(1) = 0).
+                assert_eq!(node.weighted_evidence(), 0.0);
+            }
         }
     }
 
@@ -480,5 +528,88 @@ mod tests {
         // The supplied context would attempt to descend
         // beyond the maximum depth of the tree.
         tree.observe(&[true, false], true);
+    }
+
+    #[test]
+    fn test_zero_depth_weighted_evidence() {
+        let mut tree = Tree::new(0);
+        for bit in [true, false, true, true] {
+            tree.observe(&[], bit);
+            // With no context, CTW reduces to a single KT estimator.
+            assert_eq!(tree.evidence(), tree.nodes[0].local_evidence());
+        }
+    }
+
+    #[test]
+    fn test_weighted_evidence_with_different_contexts() {
+        let mut tree = Tree::new(1);
+        tree.observe(&[false], true);
+        tree.observe(&[true], false);
+
+        // Root KT evidence: 0.5 * 0.25 = 0.125.
+        // Each child has evidence 0.5.
+        // Pw = 0.5 * 0.125 + 0.5 * 0.5 * 0.5 = 0.1875.
+        assert!((tree.evidence() - 0.1875_f64.ln()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_weighted_evidence_with_same_context() {
+        let mut tree = Tree::new(1);
+        tree.observe(&[false], true);
+        tree.observe(&[false], true);
+
+        // Both the root and left child have evidence 0.375.
+        // The unvisited right child has evidence 1.
+        // Pw = 0.5 * 0.375 + 0.5 * 0.375 * 1 = 0.375.
+        assert!((tree.evidence() - 0.375_f64.ln()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_weighted_evidence_propagates_through_multiple_levels() {
+        let mut tree = Tree::new(2);
+        tree.observe(&[true, false], true);
+        tree.observe(&[true, true], false);
+
+        // Both leaves have observed one bit, giving evidence 0.5.
+        for index in [5, 6] {
+            assert!((tree.nodes[index].weighted_evidence() - 0.5_f64.ln()).abs() < 1e-10);
+        }
+
+        // Node 2 combines its local evidence of 0.125 with
+        // the product of its children's evidence (0.25).
+        // Pnode2 = 0.1875.
+        assert!((tree.nodes[2].weighted_evidence() - 0.1875_f64.ln()).abs() < 1e-10);
+
+        // The root combines local evidence of 0.125 with
+        // the weighted evidence of node 2 and unvisited node 1.
+        // Proot = 0.5 * 0.125 + 0.5 * 1 * 0.1875 = 0.15625.
+        assert!((tree.evidence() - 0.15625_f64.ln()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_weighted_evidence_remains_finite() {
+        let mut tree = Tree::new(4);
+        for i in 0..10_000 {
+            tree.observe(&[true, false, true, false], i % 2 == 0);
+        }
+
+        // Logarithmic evidence remains finite even when the
+        // corresponding sequence probability would underflow.
+        assert!(tree.evidence().is_finite());
+        assert!(tree.evidence() < 0.0);
+    }
+
+    #[test]
+    fn test_contextual_model_improves_evidence() {
+        let mut tree = Tree::new(1);
+        for _ in 0..100 {
+            tree.observe(&[false], true);
+            tree.observe(&[true], false);
+        }
+
+        // The root sees equal frequencies of both outcomes.
+        // The children learn the alternating pattern, so CTW
+        // should explain the sequence better than the root alone.
+        assert!(tree.evidence() > tree.nodes[0].local_evidence());
     }
 }

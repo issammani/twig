@@ -1,4 +1,6 @@
 use crate::estimator::KTEstimator;
+use crate::math::log_add;
+use std::f64::consts::LN_2;
 /// Represents a single node in a binary context tree.
 ///
 /// Each node maintains an independent KT estimator that
@@ -47,6 +49,33 @@ impl Node {
     /// according to this node's local KT estimator.
     pub(crate) fn probability(&self, bit: bool) -> f64 {
         self.kt.probability(bit)
+    }
+
+    /// Updates the weighted evidence of a leaf node.
+    ///
+    /// A leaf represents a context of maximum depth. Since it
+    /// cannot split its observations into longer contexts,
+    /// its weighted evidence is identical to its local KT evidence.
+    /// No mixture weight is applied at a leaf.
+    pub(crate) fn update_leaf_weight(&mut self) {
+        self.log_weight = self.local_evidence();
+    }
+
+    /// Updates the weighted evidence of an internal node.
+    ///
+    /// CTW combines two competing models with equal prior weights:
+    /// the local KT estimator and the model formed by both children.
+    ///
+    /// ```text
+    /// Pw = 0.5 * Pkt + 0.5 * Pleft * Pright
+    /// ```
+    ///
+    /// The children explain complementary subsets of the observations
+    /// received by this node, so their probabilities are multiplied.
+    pub(crate) fn update_weight(&mut self, left: f64, right: f64) {
+        let local = self.local_evidence();
+        let children = left + right;
+        self.log_weight = log_add(local, children) - LN_2;
     }
 }
 
@@ -130,5 +159,51 @@ mod tests {
         // the node's children and will be calculated
         // separately by the tree.
         assert_eq!(node.weighted_evidence(), 0.0);
+    }
+
+    #[test]
+    fn test_update_leaf_weight() {
+        let mut node = Node::default();
+        for bit in [true, false, true] {
+            node.observe(bit);
+        }
+        node.update_leaf_weight();
+        // At maximum depth, weighted evidence equals local evidence.
+        assert_eq!(node.weighted_evidence(), node.local_evidence());
+    }
+
+    #[test]
+    fn test_update_empty_node_weight() {
+        let mut node = Node::default();
+        // Pw = 0.5 * 1 + 0.5 * 1 * 1 = 1.
+        node.update_weight(0.0, 0.0);
+        assert!((node.weighted_evidence()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_update_internal_node_weight() {
+        let mut node = Node::default();
+        node.observe(true);
+        node.observe(false);
+
+        // The local estimator assigns 0.5 * 0.25 = 0.125
+        // to the sequence. Each child has observed one bit.
+        // Pw = 0.5 * 0.125 + 0.5 * 0.5 * 0.5 = 0.1875.
+        node.update_weight(0.5_f64.ln(), 0.5_f64.ln());
+        assert!((node.weighted_evidence() - 0.1875_f64.ln()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_weighting_preserves_local_estimator() {
+        let mut node = Node::default();
+        node.observe(true);
+        let local_before = node.local_evidence();
+        let probability_before = node.probability(true);
+
+        node.update_weight(0.5_f64.ln(), 0.0);
+
+        // Weighting changes only the cached subtree evidence.
+        assert_eq!(node.local_evidence(), local_before);
+        assert_eq!(node.probability(true), probability_before);
     }
 }
