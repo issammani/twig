@@ -68,11 +68,7 @@ impl KTEstimator {
     pub(crate) fn probability(&self, bit: bool) -> f64 {
         // Select the number of previous observations
         // corresponding to the requested bit.
-        let count = if bit {
-            self.ones
-        } else {
-            self.zeros
-        };
+        let count = if bit { self.ones } else { self.zeros };
 
         // Convert to floating point before performing division.
         // Adding after conversion also avoids integer overflow
@@ -115,7 +111,7 @@ impl KTEstimator {
 mod tests {
     use super::*;
     /// Maximum acceptable absolute difference when comparing floating-point values.
-    /// NOTE: We are doing this since floating-point arithmetic can introduce 
+    /// NOTE: We are doing this since floating-point arithmetic can introduce
     /// small rounding errors, particularly when using logarithms and exponentiation.
     const EPSILON: f64 = 1e-10;
 
@@ -214,8 +210,7 @@ mod tests {
         for bit in [true, true, false, true, false, false] {
             estimator.observe(bit);
 
-            let total = estimator.probability(false)
-                + estimator.probability(true);
+            let total = estimator.probability(false) + estimator.probability(true);
 
             assert_approx_eq(total, 1.0);
         }
@@ -236,10 +231,7 @@ mod tests {
         assert!(estimator.probability(false) > 0.0);
         assert!(estimator.probability(true) < 1.0);
 
-        assert_approx_eq(
-            estimator.probability(false),
-            0.5 / 1001.0,
-        );
+        assert_approx_eq(estimator.probability(false), 0.5 / 1001.0);
     }
 
     #[test]
@@ -253,10 +245,7 @@ mod tests {
         //
         // This verifies that evidence is calculated before
         // updating the observation counts.
-        assert_approx_eq(
-            estimator.log_evidence(),
-            0.5_f64.ln(),
-        );
+        assert_approx_eq(estimator.log_evidence(), 0.5_f64.ln());
     }
 
     #[test]
@@ -277,17 +266,11 @@ mod tests {
         //            = 0.0625
         let expected = 0.0625_f64;
 
-        assert_approx_eq(
-            estimator.log_evidence(),
-            expected.ln(),
-        );
+        assert_approx_eq(estimator.log_evidence(), expected.ln());
 
         // Converting the accumulated log-evidence back into
         // probability space should produce the same result.
-        assert_approx_eq(
-            estimator.log_evidence().exp(),
-            expected,
-        );
+        assert_approx_eq(estimator.log_evidence().exp(), expected);
     }
 
     #[test]
@@ -323,22 +306,13 @@ mod tests {
 
         // The KT estimator only considers frequencies,
         // not the ordering of observations.
-        assert_approx_eq(
-            first.probability(true),
-            second.probability(true),
-        );
+        assert_approx_eq(first.probability(true), second.probability(true));
 
-        assert_approx_eq(
-            first.probability(false),
-            second.probability(false),
-        );
+        assert_approx_eq(first.probability(false), second.probability(false));
 
         // KT sequence evidence is also order-independent.
         // This property is known as exchangeability.
-        assert_approx_eq(
-            first.log_evidence(),
-            second.log_evidence(),
-        );
+        assert_approx_eq(first.log_evidence(), second.log_evidence());
     }
 
     #[test]

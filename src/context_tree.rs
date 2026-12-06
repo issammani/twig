@@ -185,10 +185,7 @@ mod tests {
 
         // The public API must automatically maintain
         // observations in reverse chronological order.
-        assert_eq!(
-            model.context.as_slice(),
-            &[true, false, true]
-        );
+        assert_eq!(model.context.as_slice(), &[true, false, true]);
     }
 
     #[test]
@@ -207,16 +204,11 @@ mod tests {
         // the target bit.
         let expected = previous + prediction.ln();
 
-        assert!(
-            (model.log_evidence() - expected).abs() < EPSILON
-        );
+        assert!((model.log_evidence() - expected).abs() < EPSILON);
 
         // Now that the observation has been processed,
         // it should be part of the historical context.
-        assert_eq!(
-            model.context.as_slice(),
-            &[true, false]
-        );
+        assert_eq!(model.context.as_slice(), &[true, false]);
     }
 
     #[test]
@@ -242,10 +234,7 @@ mod tests {
             // Automatic history management should produce
             // exactly the same evidence as manually
             // supplying the correct historical context.
-            assert!(
-                (model.log_evidence() - tree.evidence())
-                    .abs() < EPSILON
-            );
+            assert!((model.log_evidence() - tree.evidence()).abs() < EPSILON);
         }
     }
 
@@ -282,14 +271,8 @@ mod tests {
         }
 
         assert_eq!(model.log_evidence(), evidence_before);
-        assert_eq!(
-            model.context.as_slice(),
-            context_before.as_slice()
-        );
-        assert_eq!(
-            model.probabilities(),
-            probabilities_before
-        );
+        assert_eq!(model.context.as_slice(), context_before.as_slice());
+        assert_eq!(model.probabilities(), probabilities_before);
     }
 
     #[test]
@@ -352,10 +335,7 @@ mod tests {
         // while preserving the original context depth.
         assert_eq!(model.depth(), 4);
         assert_eq!(model.log_evidence(), 0.0);
-        assert_eq!(
-            model.context.as_slice(),
-            &[false, false, false, false]
-        );
+        assert_eq!(model.context.as_slice(), &[false, false, false, false]);
 
         assert!((model.predict(true) - 0.5).abs() < EPSILON);
         assert!((model.predict(false) - 0.5).abs() < EPSILON);
@@ -376,16 +356,11 @@ mod tests {
         // Training the clone must not affect the original.
         assert_eq!(original.log_evidence(), original_evidence);
 
-        assert_ne!(
-            original.context.as_slice(),
-            cloned.context.as_slice()
-        );
+        assert_ne!(original.context.as_slice(), cloned.context.as_slice());
     }
 
     #[test]
-    #[should_panic(
-        expected = "Context depth exceeds the maximum supported depth"
-    )]
+    #[should_panic(expected = "Context depth exceeds the maximum supported depth")]
     fn test_invalid_depth() {
         ContextTree::new(MAX_DEPTH + 1);
     }

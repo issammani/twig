@@ -67,13 +67,10 @@ impl Tree {
     pub(crate) fn new(depth: usize) -> Self {
         // Ensure that the exponent fits within the number
         // of bits available in a usize.
-        assert!(
-            depth < usize::BITS as usize - 1,
-            "Tree depth is too large"
-        );
+        assert!(depth < usize::BITS as usize - 1, "Tree depth is too large");
 
         // A left bit shift of 1 by n positions is equivalent
-        // to computing 2 raised to the power of n. 
+        // to computing 2 raised to the power of n.
         // NOTE(Issam): maybe the compiler is smart enough and already optimizes 2^n.
         let count = (1usize << (depth + 1)) - 1;
 
@@ -264,11 +261,7 @@ impl Tree {
 
             // Replace the selected child's stored evidence with the
             // hypothetical value and project the parent's local evidence.
-            projected = self.nodes[parent].projected_weight(
-                bit,
-                projected,
-                sibling_evidence,
-            );
+            projected = self.nodes[parent].projected_weight(bit, projected, sibling_evidence);
             index = parent;
         }
 
@@ -288,7 +281,6 @@ impl Tree {
     pub(crate) fn predict(&self, context: &[bool], bit: bool) -> f64 {
         (self.projected(context, bit) - self.evidence()).exp()
     }
-
 }
 
 #[cfg(test)]
@@ -768,5 +760,4 @@ mod tests {
         let tree = Tree::new(2);
         tree.predict(&[true], false);
     }
-
 }

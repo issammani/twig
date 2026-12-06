@@ -96,10 +96,7 @@ mod tests {
         let context = Context::new(4);
 
         // The context starts with a fixed history of zeros.
-        assert_eq!(
-            context.as_slice(),
-            &[false, false, false, false]
-        );
+        assert_eq!(context.as_slice(), &[false, false, false, false]);
     }
 
     #[test]
@@ -119,10 +116,7 @@ mod tests {
         context.push(true);
 
         // The newest observation occupies index zero.
-        assert_eq!(
-            context.as_slice(),
-            &[true, false, false]
-        );
+        assert_eq!(context.as_slice(), &[true, false, false]);
     }
 
     #[test]
@@ -135,10 +129,7 @@ mod tests {
 
         // Historical observations are stored from the
         // most recent to the oldest.
-        assert_eq!(
-            context.as_slice(),
-            &[true, false, true]
-        );
+        assert_eq!(context.as_slice(), &[true, false, true]);
     }
 
     #[test]
@@ -151,10 +142,7 @@ mod tests {
         }
 
         // The context must contain the reverse ordering.
-        assert_eq!(
-            context.as_slice(),
-            &[true, false, true, false]
-        );
+        assert_eq!(context.as_slice(), &[true, false, true, false]);
     }
 
     #[test]
@@ -165,19 +153,13 @@ mod tests {
         context.push(false);
         context.push(false);
 
-        assert_eq!(
-            context.as_slice(),
-            &[false, false, true]
-        );
+        assert_eq!(context.as_slice(), &[false, false, true]);
 
         // The oldest observation is a one. Pushing another
         // zero should remove that one from the history.
         context.push(false);
 
-        assert_eq!(
-            context.as_slice(),
-            &[false, false, false]
-        );
+        assert_eq!(context.as_slice(), &[false, false, false]);
     }
 
     #[test]
@@ -229,10 +211,7 @@ mod tests {
 
         // Recording observations should preserve the
         // original backing allocation.
-        assert_eq!(
-            context.as_slice().as_ptr(),
-            original_ptr
-        );
+        assert_eq!(context.as_slice().as_ptr(), original_ptr);
     }
 
     #[test]
@@ -247,14 +226,8 @@ mod tests {
 
         // Cloning creates an independent copy of the
         // historical state.
-        assert_eq!(
-            original.as_slice(),
-            &[true, false, false]
-        );
+        assert_eq!(original.as_slice(), &[true, false, false]);
 
-        assert_eq!(
-            cloned.as_slice(),
-            &[false, true, false]
-        );
+        assert_eq!(cloned.as_slice(), &[false, true, false]);
     }
 }

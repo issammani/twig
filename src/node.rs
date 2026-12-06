@@ -99,7 +99,6 @@ impl Node {
         let local = self.projected_local_evidence(bit);
         log_add(local, left + right) - LN_2
     }
-
 }
 
 #[cfg(test)]
@@ -255,5 +254,4 @@ mod tests {
         node.update_weight(left, right);
         assert!((projected - node.weighted_evidence()).abs() < 1e-10);
     }
-
 }
