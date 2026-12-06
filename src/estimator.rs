@@ -15,7 +15,7 @@
 /// CTW addresses this limitation by maintaining multiple KT
 /// estimators, each associated with a different context.
 #[derive(Debug, Default, Clone)]
-struct KTEstimator {
+pub(crate) struct KTEstimator {
     // Number of times a false bit has been observed.
     zeros: u64,
     // Number of times a true bit has been observed.
@@ -65,7 +65,7 @@ impl KTEstimator {
     /// P(0) = 0.5 / 2 = 0.25
     /// P(1) = 1.5 / 2 = 0.75
     /// ```
-    fn probability(&self, bit: bool) -> f64 {
+    pub(crate) fn probability(&self, bit: bool) -> f64 {
         // Select the number of previous observations
         // corresponding to the requested bit.
         let count = if bit {
@@ -106,7 +106,7 @@ impl KTEstimator {
         }
     }
 
-    fn log_evidence(&self) -> f64 {
+    pub(crate) fn log_evidence(&self) -> f64 {
         self.log_evidence
     }
 }
