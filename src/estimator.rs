@@ -95,7 +95,7 @@ impl KTEstimator {
     ///     ln(P(sequence + bit))
     ///       = ln(P(sequence)) + ln(P(bit | sequence))
     ///```
-    fn observe(&mut self, bit: bool) {
+    pub(crate) fn observe(&mut self, bit: bool) {
         self.log_evidence += self.probability(bit).ln();
         // Now that the evidence has been updated, teach the
         // estimator about the new observation.

@@ -130,6 +130,54 @@ impl Tree {
     pub(crate) fn evidence(&self) -> f64 {
         self.nodes[0].weighted_evidence()
     }
+
+    /// Records a binary observation along a historical
+    /// context path.
+    ///
+    /// The context must contain historical bits ordered
+    /// from the most recent to the oldest.
+    ///
+    /// For example, given the chronological sequence:
+    ///
+    /// ```text
+    /// 0, 1, 1, 0
+    /// ```
+    ///
+    /// When observing the final zero with a context depth
+    /// of three, the arguments would be:
+    ///
+    /// ```text
+    /// context = [true, true, false]
+    /// bit     = false
+    /// ```
+    pub(crate) fn observe(&mut self, context: &[bool], bit: bool) {
+        // Every observation must use the same context depth.
+        // This ensures that internal nodes consistently
+        // distribute their observations between their children.
+        assert_eq!(
+            context.len(),
+            self.depth,
+            "Context length must match tree depth"
+        );
+
+        // Index zero always represents the root node.
+        let mut index = 0;
+
+        // Record the target bit at the root before descending
+        // into more specialized historical contexts.
+        self.nodes[index].observe(bit);
+
+        // Consume one historical context bit at a time.
+        // Each context bit determines whether we follow
+        // the left branch (false) or the right branch (true).
+        for &context_bit in context {
+            // Calculate the next node's index using the implicit binary tree layout.
+            index = Self::child(index, context_bit);
+
+            // Update the estimator associated with this context.
+            self.nodes[index].observe(bit);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -244,5 +292,193 @@ mod tests {
     #[should_panic(expected = "Tree depth is too large")]
     fn test_invalid_depth() {
         Tree::new(usize::BITS as usize);
+    }
+
+    #[test]
+    fn test_observe_updates_root() {
+        let mut tree = Tree::new(2);
+
+        tree.observe(&[true, false], true);
+
+        // The root receives every observation regardless
+        // of the historical context.
+        assert_eq!(tree.nodes[0].probability(true), 0.75);
+        assert_eq!(tree.nodes[0].probability(false), 0.25);
+    }
+
+    #[test]
+    fn test_observe_updates_context_path() {
+        let mut tree = Tree::new(3);
+
+        tree.observe(&[true, false, true], false);
+
+        // The historical context determines the following
+        // root-to-leaf path:
+        //
+        // 0 -> 2 -> 5 -> 12
+        //
+        // Every estimator along this path should have
+        // received exactly one observation of a zero.
+        for index in [0, 2, 5, 12] {
+            assert_eq!(tree.nodes[index].probability(false), 0.75);
+            assert_eq!(tree.nodes[index].probability(true), 0.25);
+        }
+    }
+
+    #[test]
+    fn test_observe_does_not_update_unrelated_nodes() {
+        let mut tree = Tree::new(3);
+
+        tree.observe(&[true, false, true], false);
+
+        let visited = [0, 2, 5, 12];
+
+        // Nodes outside the selected context path should
+        // remain completely unaffected by the observation.
+        for (index, node) in tree.nodes.iter().enumerate() {
+            if !visited.contains(&index) {
+                assert_eq!(node.probability(false), 0.5);
+                assert_eq!(node.probability(true), 0.5);
+                assert_eq!(node.local_evidence(), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_observe_different_contexts() {
+        let mut tree = Tree::new(1);
+
+        // Observe a one following the historical context zero.
+        tree.observe(&[false], true);
+
+        // Observe a zero following the historical context one.
+        tree.observe(&[true], false);
+
+        // The root has received both observations.
+        // Since it has observed one zero and one one,
+        // neither outcome is considered more likely.
+        assert_eq!(tree.nodes[0].probability(true), 0.5);
+        assert_eq!(tree.nodes[0].probability(false), 0.5);
+
+        // The left child represents context zero and has
+        // only observed a one.
+        assert_eq!(tree.nodes[1].probability(true), 0.75);
+        assert_eq!(tree.nodes[1].probability(false), 0.25);
+
+        // The right child represents context one and has
+        // only observed a zero.
+        assert_eq!(tree.nodes[2].probability(false), 0.75);
+        assert_eq!(tree.nodes[2].probability(true), 0.25);
+    }
+
+    #[test]
+    fn test_repeated_context_observations() {
+        let mut tree = Tree::new(2);
+
+        // Repeatedly observe a one using the same context.
+        for _ in 0..10 {
+            tree.observe(&[true, false], true);
+        }
+
+        // Every estimator along the selected path should
+        // have accumulated ten observations of a one.
+        //
+        // According to the KT probability formula:
+        //
+        // P(1) = (10 + 0.5) / (10 + 1)
+        let expected = 10.5 / 11.0;
+
+        for index in [0, 2, 5] {
+            let probability = tree.nodes[index].probability(true);
+
+            assert!((probability - expected).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn test_observe_shared_context_prefix() {
+        let mut tree = Tree::new(2);
+
+        // These observations share the most recent context
+        // bit but differ in their older historical bit.
+        //
+        // First path:  0 -> 2 -> 5
+        // Second path: 0 -> 2 -> 6
+        tree.observe(&[true, false], true);
+        tree.observe(&[true, true], false);
+
+        // The root and shared intermediate node have
+        // received both observations.
+        assert_eq!(tree.nodes[0].probability(true), 0.5);
+        assert_eq!(tree.nodes[2].probability(true), 0.5);
+
+        // The leaf nodes have received different observations
+        // because their full historical contexts differ.
+        assert_eq!(tree.nodes[5].probability(true), 0.75);
+        assert_eq!(tree.nodes[6].probability(false), 0.75);
+    }
+
+    #[test]
+    fn test_observe_zero_depth() {
+        let mut tree = Tree::new(0);
+
+        // A depth-zero tree contains only the root.
+        //
+        // Observing a bit with an empty context should
+        // behave exactly like a standalone KT estimator.
+        tree.observe(&[], true);
+
+        assert_eq!(tree.nodes[0].probability(true), 0.75);
+        assert_eq!(tree.nodes[0].probability(false), 0.25);
+    }
+
+    #[test]
+    fn test_observe_updates_local_evidence() {
+        let mut tree = Tree::new(2);
+
+        tree.observe(&[true, false], true);
+
+        // All visited estimators assigned a probability
+        // of 0.5 to the first observation.
+        let expected = 0.5_f64.ln();
+
+        for index in [0, 2, 5] {
+            let evidence = tree.nodes[index].local_evidence();
+
+            assert!((evidence - expected).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn test_observe_does_not_update_weighted_evidence() {
+        let mut tree = Tree::new(2);
+
+        tree.observe(&[true, false], true);
+
+        // Observation currently updates only the local
+        // KT estimators. Subtree weighting will be
+        // implemented separately.
+        for node in tree.nodes.iter() {
+            assert_eq!(node.weighted_evidence(), 0.0);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Context length must match tree depth")]
+    fn test_observe_context_too_short() {
+        let mut tree = Tree::new(3);
+
+        // The supplied context does not reach a leaf.
+        tree.observe(&[true, false], true);
+    }
+
+    #[test]
+    #[should_panic(expected = "Context length must match tree depth")]
+    fn test_observe_context_too_long() {
+        let mut tree = Tree::new(1);
+
+        // The supplied context would attempt to descend
+        // beyond the maximum depth of the tree.
+        tree.observe(&[true, false], true);
     }
 }
